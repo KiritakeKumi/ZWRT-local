@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Let the native ZMesh agent own the bridge. Never run a second slave daemon.
+[ "$(cat /tmp/sysinfo/board_name)" = zte,g7615av5 ] || exit 0
+[ -x /usr/sbin/zmesh-agent ] || exit 0
+[ -n "$(uci -q get zmesh.global)" ] || exit 0
+
+if [ "$(uci -q get network.lan.fttr_slave)" = 1 ]; then
+	# A joined pre-ZMesh slave kept its pre-join network and DHCP files here.
+	# Preserve them for native unbind without replacing any ZMesh backup.
+	old=/etc/zte-fttr-slave
+	backup=/etc/zmesh-adopt-backup
+	if [ -s "$old/network" ] && [ -s "$old/dhcp" ] && [ ! -e "$backup" ]; then
+		mkdir -p -m 700 "$backup.tmp" || exit 1
+		cp -p "$old/network" "$old/dhcp" "$backup.tmp/" || exit 1
+		mv "$backup.tmp" "$backup" || exit 1
+		uci -q set zmesh.global.fttr_slave=1
+		uci -q set zmesh.global.role=agent
+		uci -q set zmesh.global.enabled=0
+		uci -q commit zmesh
+	fi
+	exit 0
+fi
+
+# Same opt-in as a manual unbind. Rejoin in LuCI clears user_disabled.
+[ "$(uci -q get pon.main.fttr_slave)" != 1 ] || exit 0
+[ "$(uci -q get zmesh.global.role)" != agent ] || exit 0
+[ -z "$(uci -q get zmesh.global.user_disabled)" ] || exit 0
+[ ! -d /rom/etc ] || cmp -s /etc/config/zmesh /rom/etc/config/zmesh || exit 0
+uci -q set zmesh.global.user_disabled=1
+uci -q commit zmesh
