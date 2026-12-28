@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Adapted from vhu231/ZWRT-Mod d5fe8f8 (97_zte-fttr-dba and 98_zte-fttr-mgmt).
+# Run before the generic DBA migration. Keep the native next driver and daemon.
+[ "$(cat /tmp/sysinfo/board_name)" = zte,g7615av5 ] || exit 0
+[ -x /usr/sbin/zte-fttrd ] || exit 0
+[ -n "$(uci -q get zte_fttr.global)" ] || exit 0
+
+if [ "$(uci -q get zte_fttr.global.dba_migrated_v2)" != 1 ]; then
+	# The package ships static DBA. Respect a mode saved on an older image.
+	if [ ! -d /rom/etc ] || [ -z "$(uci -q get zte_fttr.global.dba_mode)" ] ||
+	   cmp -s /etc/config/zte_fttr /rom/etc/config/zte_fttr; then
+		uci -q set zte_fttr.global.dba_mode=hw
+	fi
+	[ -n "$(uci -q get zte_fttr.global.drift_control)" ] ||
+		uci -q set zte_fttr.global.drift_control=1
+	case "$(uci -q get zte_fttr.global.guaranteed_mbps)" in
+		100|1244) uci -q set zte_fttr.global.guaranteed_mbps=0 ;;
+	esac
+	case "$(uci -q get zte_fttr.global.max_mbps)" in
+		2400|1244|2488) uci -q set zte_fttr.global.max_mbps=0 ;;
+	esac
+	uci -q set zte_fttr.global.dba_migrated_v2=1
+fi
+
+# Do not let the older migration run again on already migrated custom rates.
+uci -q set zte_fttr.global.dba_migrated=1
+if ! uci -q get zte_fttr.mgmt >/dev/null; then
+	uci -q batch <<-EOF
+		set zte_fttr.mgmt=mgmt
+		set zte_fttr.mgmt.enabled=0
+		set zte_fttr.mgmt.vid=4000
+		set zte_fttr.mgmt.ipaddr=172.31.254.1
+		set zte_fttr.mgmt.netmask=255.255.255.0
+		set zte_fttr.mgmt.lan_access=1
+	EOF
+fi
+uci -q commit zte_fttr
